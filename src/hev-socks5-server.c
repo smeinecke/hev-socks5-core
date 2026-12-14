@@ -103,8 +103,12 @@ hev_socks5_server_read_auth_method (HevSocks5Server *self)
     if (auth.ver == HEV_SOCKS5_VERSION_4) {
         // fallback to socks4
         HEV_SOCKS5 (self)->version = HEV_SOCKS5_VERSION_4;
+        if (self->auth) {
+            LOG_E ("%p socks5 server socks4 authentication unsupported", self);
+            return -1;
+        }
         // check if command is connect (method field is 0x01)
-        if (auth.method != 1) {
+        if (auth.method != HEV_SOCKS5_REQ_CMD_CONNECT) {
             LOG_E (
                 "%p socks5 server socks4 invalid command %u (expected CONNECT)",
                 self, auth.method);
@@ -289,11 +293,36 @@ hev_socks5_server_auth (HevSocks5Server *self)
 }
 
 static int
+hev_socks5_server_read_cstring (HevSocks5Server *self, uint8_t *buf,
+                                unsigned int max_len)
+{
+    unsigned int len = 0;
+
+    for (;;) {
+        uint8_t ch;
+        int res;
+
+        res = hev_task_io_socket_recv (HEV_SOCKS5 (self)->fd, &ch, 1,
+                                       MSG_WAITALL, task_io_yielder, self);
+        if (res != 1)
+            return -1;
+        if (ch == '\0')
+            return len;
+        if (len >= max_len)
+            return -1;
+        if (buf)
+            buf[len] = ch;
+        len++;
+    }
+}
+
+static int
 hev_socks5_server_read_request_socks4 (HevSocks5Server *self, int *cmd,
                                        int *rep, struct sockaddr_in6 *addr)
 {
     HevSocks5ReqRes req = { 0 };
     int addr_family;
+    int is_name;
     int res;
     char tmp[6] = { 0 };
 
@@ -301,7 +330,6 @@ hev_socks5_server_read_request_socks4 (HevSocks5Server *self, int *cmd,
 
     req.cmd = HEV_SOCKS5_REQ_CMD_CONNECT;
     req.ver = HEV_SOCKS5_VERSION_4;
-    req.addr.atype = HEV_SOCKS5_ADDR_TYPE_IPV4;
 
     // SOCKSv4 addr is 2 bytes port + 4 bytes ip, SOCKSv5 is 4 bytes ip + 2 bytes port
     res = hev_task_io_socket_recv (HEV_SOCKS5 (self)->fd, &tmp, 6, MSG_WAITALL,
@@ -311,19 +339,27 @@ hev_socks5_server_read_request_socks4 (HevSocks5Server *self, int *cmd,
         return -1;
     }
 
-    addr->sin6_family = AF_INET6;
-    memcpy (&req.addr.ipv4.port, tmp, 2);
-    memcpy (&req.addr.ipv4.addr, tmp + 2, 4);
+    res = hev_socks5_server_read_cstring (self, NULL, 255);
+    if (res < 0) {
+        LOG_E ("%p socks5 server read userid", self);
+        return -1;
+    }
 
-    // read userid identifier (must be null-terminated)
-    do {
-        res = hev_task_io_socket_recv (HEV_SOCKS5 (self)->fd, &tmp, 1,
-                                       MSG_WAITALL, task_io_yielder, self);
+    is_name = (tmp[2] == 0 && tmp[3] == 0 && tmp[4] == 0 && tmp[5] != 0);
+    if (is_name) {
+        req.addr.atype = HEV_SOCKS5_ADDR_TYPE_NAME;
+        res = hev_socks5_server_read_cstring (self, req.addr.domain.addr, 255);
         if (res <= 0) {
-            LOG_E ("%p socks5 server read userid", self);
+            LOG_E ("%p socks5 server failed to read socks4a hostname", self);
             return -1;
         }
-    } while (tmp[0] != '\0');
+        req.addr.domain.len = res;
+        memcpy (req.addr.domain.addr + req.addr.domain.len, tmp, 2);
+    } else {
+        req.addr.atype = HEV_SOCKS5_ADDR_TYPE_IPV4;
+        memcpy (&req.addr.ipv4.port, tmp, 2);
+        memcpy (&req.addr.ipv4.addr, tmp + 2, 4);
+    }
 
     addr_family = hev_socks5_get_addr_family (HEV_SOCKS5 (self));
     res = hev_socks5_addr_into_sockaddr6 (&req.addr, addr, &addr_family);
