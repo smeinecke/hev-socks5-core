@@ -32,8 +32,12 @@
 #define UDP_STREAM_TIME 2000
 #define UDP_IDLE_RELEASE_TIME 1000
 
-#define UDP_BUF_SLOT(buf, num, i, dir) \
-    ((buf) + UDP_BUF_SIZE * (2 * ((num)-1 - (i)) + (dir)))
+static inline void *
+hev_socks5_udp_buf_slot (void *buf, unsigned int num, unsigned int i,
+                         unsigned int dir)
+{
+    return (char *)buf + UDP_BUF_SIZE * (2 * (num - 1 - i) + dir);
+}
 
 typedef struct _HevSocks5UDPStage HevSocks5UDPStage;
 
@@ -570,7 +574,7 @@ hev_socks5_udp_fwd_f (HevSocks5UDP *self, int fd, void *buf, unsigned int num,
     int i, res;
 
     for (i = 0; i < num; i++) {
-        svec[i].buf = UDP_BUF_SLOT (buf, num, i, 0);
+        svec[i].buf = hev_socks5_udp_buf_slot (buf, num, i, 0);
         svec[i].len = UDP_BUF_SIZE;
     }
 
@@ -689,7 +693,7 @@ udp_splice_active (HevSocks5UDP *self, int fd_b, int *res_f, int *res_b,
         vec[i].msg_hdr.msg_controllen = 0;
         vec[i].msg_hdr.msg_iov = &iov[i];
         vec[i].msg_hdr.msg_iovlen = 1;
-        iov[i].iov_base = UDP_BUF_SLOT (buf, num, i, 1);
+        iov[i].iov_base = hev_socks5_udp_buf_slot (buf, num, i, 1);
         iov[i].iov_len = UDP_BUF_SIZE;
     }
 
