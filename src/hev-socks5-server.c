@@ -229,7 +229,7 @@ hev_socks5_server_read_auth_user (HevSocks5Server *self)
     if (res < 0) {
         name[nlen] = '\0';
         pass[plen] = '\0';
-        LOG_I ("%p socks5 server auth user: %s pass: %s", self, name, pass);
+        LOG_I ("%p socks5 server auth failed for user: %s", self, name);
         return -1;
     }
 
