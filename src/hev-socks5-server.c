@@ -306,7 +306,7 @@ hev_socks5_server_read_request_socks4 (HevSocks5Server *self, int *cmd,
     // SOCKSv4 addr is 2 bytes port + 4 bytes ip, SOCKSv5 is 4 bytes ip + 2 bytes port
     res = hev_task_io_socket_recv (HEV_SOCKS5 (self)->fd, &tmp, 6, MSG_WAITALL,
                                    task_io_yielder, self);
-    if (res <= 0) {
+    if (res != 6) {
         LOG_E ("%p socks5 server failed to read socks4 address", self);
         return -1;
     }
@@ -401,7 +401,6 @@ hev_socks5_server_read_request (HevSocks5Server *self, int *cmd, int *rep,
                                 struct sockaddr_in6 *addr)
 {
     int res;
-    HevSocks5ReqRes req = { 0 };
 
     LOG_D ("%p socks5 server read request", self);
 
@@ -434,7 +433,7 @@ hev_socks5_server_read_request (HevSocks5Server *self, int *cmd, int *rep,
             break;
         }
 
-        str = hev_socks5_addr_into_str (&req.addr, buf, sizeof (buf));
+        str = hev_socks5_sockaddr6_to_str (addr, buf, sizeof (buf));
         LOG_I ("%p socks5 server %s %s", self, type, str);
     }
 
@@ -456,8 +455,7 @@ hev_socks5_server_write_response (HevSocks5Server *self, int rep,
         if (rep != HEV_SOCKS5_RES_REP_SUCC) {
             tmp[1] = 91;
         }
-        int port = ntohs (addr->sin6_port);
-        memcpy (tmp + 2, &port, 2);
+        memcpy (tmp + 2, &addr->sin6_port, 2);
         memcpy (tmp + 4, &addr->sin6_addr.s6_addr[12], 4);
 
         ret = hev_task_io_socket_send (HEV_SOCKS5 (self)->fd, tmp, 8,
