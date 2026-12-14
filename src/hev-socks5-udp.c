@@ -33,7 +33,7 @@
 #define UDP_IDLE_RELEASE_TIME 1000
 
 #define UDP_BUF_SLOT(buf, num, i, dir) \
-    ((buf) + UDP_BUF_SIZE * (2 * ((num) - 1 - (i)) + (dir)))
+    ((buf) + UDP_BUF_SIZE * (2 * ((num)-1 - (i)) + (dir)))
 
 typedef struct _HevSocks5UDPStage HevSocks5UDPStage;
 
@@ -508,7 +508,7 @@ hev_socks5_udp_recvmmsg_udp (HevSocks5UDP *self, HevSocks5UDPMsg *msgv,
 
     for (i = 0; i < res; i++) {
         HevSocks5UDPHdr *udp = msgv[i].buf;
-        int addrlen = hev_socks5_addr_len (&udp->addr);
+        int addrlen;
         int doff;
 
         msgv[i].len = mvec[i].msg_len;
@@ -524,6 +524,7 @@ hev_socks5_udp_recvmmsg_udp (HevSocks5UDP *self, HevSocks5UDPMsg *msgv,
             continue;
         }
 
+        addrlen = hev_socks5_addr_len (&udp->addr);
         if (addrlen <= 0) {
             LOG_D ("%p socks5 udp addr", self);
             msgv[i].addr = NULL;
